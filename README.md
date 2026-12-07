@@ -248,11 +248,12 @@ window holds, never with a remembered selection.
 Every issue is one markdown file, kept beside the note of the same scope:
 `.scratch/issues/` at the git root, or `stdpath("data")/scratch.nvim/issues/`
 for the global scope. The file name is the creation time in UTC,
-`2026-12-07T15-51-56Z.md`, so the store needs no counter and the directory
-sorts chronologically on its own; a second issue made in the same second gets
-`-2` after the `Z`. Names without the `Z` come from before and are read as
-local time, so nothing has to be renamed and nothing that refers to an issue
-by its name breaks. The list shows creation times in local time either way.
+`2026-12-07T15-51-56Z.md`, so the store needs no counter; a second issue made
+in the same second gets `-2` after the `Z`. Names without the `Z` come from
+before and are read as local time, so nothing has to be renamed and nothing
+that refers to an issue by its name breaks. The list orders issues by the
+moment and shows it in local time; a bare listing of the directory is not a
+reliable order, since the two kinds of names run on different clocks.
 
 ```markdown
 ---

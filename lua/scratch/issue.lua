@@ -6,12 +6,13 @@
 -- GitHub: https://github.com/reybits/scratch.nvim
 --
 -- The issue store: one markdown file per issue, named after its creation
--- time in UTC, so the store needs no counter and a directory listing is
--- already in chronological order. Names from before UTC carry no `Z` and are
--- local time; they are read as such rather than renamed, because other notes
--- refer to issues by name. Only the frontmatter and the first heading are
--- read; the rest of the file is none of its business, and a file written by
--- hand without frontmatter still shows up.
+-- time in UTC, so the store needs no counter. Names from before UTC carry no
+-- `Z` and are local time; they are read as such rather than renamed, because
+-- other notes refer to issues by name, and with two clocks among the names
+-- the order is the moment the store reports, not the text of the name. Only
+-- the frontmatter and the first heading are read; the rest of the file is
+-- none of its business, and a file written by hand without frontmatter still
+-- shows up.
 --
 -- Knows nothing about buffers or windows.
 -------------------------------------------------------------------------------
@@ -342,9 +343,8 @@ function M.create(scope, fields)
         vim.fn.mkdir(dir, "p")
     end
 
-    -- The file name is the creation time in UTC, so the store needs no counter
-    -- and the directory sorts chronologically on its own; the `Z` tells it from
-    -- the local names written before
+    -- The file name is the creation time in UTC, so the store needs no
+    -- counter; the `Z` tells it from the local names written before
     local id = os.date("!%Y-%m-%dT%H-%M-%SZ")
     local path = dir .. "/" .. id .. ".md"
     local suffix = 1
