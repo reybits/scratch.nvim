@@ -81,23 +81,23 @@ local function days_since_epoch(year, month, day)
     return era * 146097 + day_of_era - 719468
 end
 
---- A moment from a written time: `2026-12-07`, `2026-12-07 15:51` or
---- `2026-12-07T15:51:56`, with a `T` or a space. A `Z` at the end makes it
---- UTC; without one it is local. Anything else is not a time.
+--- A moment from a written time: `2026-12-07` alone, or followed by a `T` or a
+--- space and `15:51` or `15:51:56`, with a `Z` at the end making that UTC;
+--- without one it is local. Anything else is not a time, and neither is a
+--- date or a time of day that does not exist.
 ---@param text string
 ---@return integer|nil
 local function to_time(text)
-    local year, month, day, clock, zone =
-        text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)[T ]?([%d:]*)(Z?)$")
+    local year, month, day, rest = text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)(.*)$")
     if year == nil then
         return nil
     end
 
-    local hour, minute, second = "0", "0", "0"
-    if clock ~= "" then
-        hour, minute, second = clock:match("^(%d%d):(%d%d):(%d%d)$")
+    local hour, minute, second, zone = "0", "0", "0", ""
+    if rest ~= "" then
+        hour, minute, second, zone = rest:match("^[T ](%d%d):(%d%d):(%d%d)(Z?)$")
         if hour == nil then
-            hour, minute = clock:match("^(%d%d):(%d%d)$")
+            hour, minute, zone = rest:match("^[T ](%d%d):(%d%d)(Z?)$")
             second = "0"
         end
         if hour == nil then
@@ -113,13 +113,25 @@ local function to_time(text)
         min = tonumber(minute),
         sec = tonumber(second),
     }
+    local moment
     if zone == "Z" then
-        return days_since_epoch(fields.year, fields.month, fields.day) * 86400
+        moment = days_since_epoch(fields.year, fields.month, fields.day) * 86400
             + fields.hour * 3600
             + fields.min * 60
             + fields.sec
+    else
+        moment = os.time(fields)
     end
-    return os.time(fields)
+
+    -- A time is one that reads back as written: os.time quietly turns
+    -- 2026-02-30 into March, and the arithmetic is no stricter
+    local back = moment and os.date(zone == "Z" and "!*t" or "*t", moment) --[[@as osdate]]
+    for _, key in ipairs({ "year", "month", "day", "hour", "min", "sec" }) do
+        if back == nil or back[key] ~= fields[key] then
+            return nil
+        end
+    end
+    return moment
 end
 
 --- todo-comments keywords mapped onto issue types, so a comment in the code
