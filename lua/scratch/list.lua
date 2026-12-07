@@ -758,8 +758,10 @@ local function cycle_field(field)
     -- Repaint this row only. A full rebuild would drop a closed issue from
     -- under the cursor, and the next keypress would land on whatever slid
     -- into its place. The filter applies when the list is next built.
-    entry[field] = values[next_index]
-    repaint_row(bufnr, row, entry)
+    -- Read back rather than patched: the write moved the mtime as well.
+    local fresh = issue.parse(entry.path)
+    record(bufnr).line_map[row] = fresh
+    repaint_row(bufnr, row, fresh)
 end
 
 --- Narrow the list to the value the issue under the cursor carries, or widen
