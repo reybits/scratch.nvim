@@ -32,9 +32,10 @@ local function cell_priority(entry)
     return entry.priority:upper()
 end
 
---- The date column shows whichever date the list is ordered by: the file name
---- starts with the creation date, mtime carries the last change, and `closed`
---- the local day the issue was closed - blank while it is open or nobody knows.
+--- The date column shows whichever date the list is ordered by, as a local
+--- day: the creation time the file is named after, mtime for the last change,
+--- and `closed` for the day the issue was closed - blank while it is open or
+--- nobody knows.
 ---@param entry scratch.Issue
 ---@param sort string
 ---@return string
@@ -49,27 +50,38 @@ local function cell_date(entry, sort)
         -- os.date returns a table only when the format starts with "*t"
         return os.date("%Y-%m-%d", entry.updated) --[[@as string]]
     end
+    if entry.created then
+        return os.date("%Y-%m-%d", entry.created) --[[@as string]]
+    end
     return entry.id:sub(1, 10)
 end
 
---- What an issue is called: its heading, or - while it has none - the time it
---- was made, so that two unnamed ones are told apart. The time only: the date
---- column beside it already carries the day.
+--- The number a twin made in the same second carries after its time: 2 for
+--- `...Z-2`, and 1 for the first of the second or for a name of no time
+---@param entry scratch.Issue
+---@return integer
+local function twin_of(entry)
+    local twin = entry.id:match("^%d%d%d%d%-%d%d%-%d%dT%d%d%-%d%d%-%d%dZ?%-(%d+)$")
+    return tonumber(twin) or 1
+end
+
+--- What an issue is called: its heading, or - while it has none - the local
+--- time it was made, so that two unnamed ones are told apart. The time only:
+--- the date column beside it already carries the day.
 ---@param entry scratch.Issue
 ---@return string
 local function name_of(entry)
     if entry.title then
         return entry.title
     end
-
-    local time = entry.id:match("T(.+)$")
-    if time == nil then
+    if entry.created == nil then
         return "(untitled) " .. entry.id
     end
 
-    -- 18-40-15 reads as a time; what a second issue made in the same second
-    -- carries beyond it is what tells the two apart, so it stays as it is
-    return "(untitled) " .. (time:gsub("%-", ":", 2))
+    -- a twin made in the same second is told apart by its number
+    local twin = twin_of(entry)
+    local suffix = twin > 1 and ("-" .. twin) or ""
+    return "(untitled) " .. os.date("%H:%M:%S", entry.created) .. suffix
 end
 
 --- Tags as they stand in front of the description, empty when there are none
@@ -209,6 +221,31 @@ local priority_rank = { critical = 1, high = 2, normal = 3, low = 4 }
 --- task ranks last: being the default, it holds whatever was never classified
 local type_rank = { bug = 1, feature = 2, refactor = 3, task = 4 }
 
+--- Whether `a` was made after `b`: the order by creation, and what every
+--- other order falls back to among equals, because table.sort is not stable
+--- and tied rows would otherwise swap places on each repaint.
+---
+--- By the moment, the newest first, with a name of no time after the rest;
+--- then by the number of a twin made in the same second; then by the id. Not
+--- by the text of the name: it runs on two clocks, local before UTC, and it
+--- would put `-10` before `-9`.
+---@param a scratch.Issue
+---@param b scratch.Issue
+---@return boolean
+local function newer(a, b)
+    if a.created ~= b.created then
+        if a.created == nil or b.created == nil then
+            return a.created ~= nil
+        end
+        return a.created > b.created
+    end
+    local twin_a, twin_b = twin_of(a), twin_of(b)
+    if twin_a ~= twin_b then
+        return twin_a > twin_b
+    end
+    return a.id > b.id
+end
+
 --- Order by a ranked field, newest first among equals
 ---@param field string
 ---@param ranks table<string, number>
@@ -220,35 +257,24 @@ local function by_rank(field, ranks)
         if left ~= right then
             return left < right
         end
-        return a.id > b.id
+        return newer(a, b)
     end
 end
 
---- Sort orders, cycled with < and >. Every one falls back to the creation
---- date, because table.sort is not stable and equal rows would otherwise
---- swap places on each repaint.
-local function by_created(a, b)
-    return a.id > b.id
-end
-
-local function by_updated(a, b)
-    if a.updated ~= b.updated then
-        return a.updated > b.updated
-    end
-    return a.id > b.id
-end
-
---- The most recently closed first, by the moment so that the time orders a
---- day; then everything without a date, which is open or was closed with no
---- record of when
-local function by_closed(a, b)
-    if a.closed ~= b.closed then
-        if a.closed == nil or b.closed == nil then
-            return a.closed ~= nil
+--- Order by a moment, the newest first, with what has none after the rest:
+--- an open issue under `closed`
+---@param field string: updated or closed
+---@return function
+local function by_moment(field)
+    return function(a, b)
+        if a[field] ~= b[field] then
+            if a[field] == nil or b[field] == nil then
+                return a[field] ~= nil
+            end
+            return a[field] > b[field]
         end
-        return a.closed > b.closed
+        return newer(a, b)
     end
-    return a.id > b.id
 end
 
 --- By what the issue is called, not by what its row starts with: the tags in
@@ -258,16 +284,16 @@ local function by_title(a, b)
     if left ~= right then
         return left < right
     end
-    return a.id > b.id
+    return newer(a, b)
 end
 
 --- In the order the columns appear, so < and > walk the header left to right
 local sorters = {
     { name = "type", compare = by_rank("type", type_rank) },
     { name = "priority", compare = by_rank("priority", priority_rank) },
-    { name = "created", compare = by_created },
-    { name = "updated", compare = by_updated },
-    { name = "closed", compare = by_closed },
+    { name = "created", compare = newer },
+    { name = "updated", compare = by_moment("updated") },
+    { name = "closed", compare = by_moment("closed") },
     { name = "title", compare = by_title },
 }
 
