@@ -185,7 +185,7 @@ opts = {
 | `S-Tab`   | Switch between local and global|
 | `T`       | Cycle type: bug, feature, refactor, task|
 | `P`       | Cycle priority: low, normal, high, critical|
-| `S`       | Toggle status: open, done     |
+| `S`       | Close, or reopen after confirming|
 | `t` / `p` | Narrow to the type / priority of the issue under the cursor|
 | `#`       | Narrow to each tag of the issue under the cursor in turn|
 | `s`       | Show open, then closed, then both|
@@ -269,6 +269,8 @@ Free-form markdown below the title.
 - `priority` — `low`, `normal`, `high` or `critical`
 - `status` — `open` or `done`
 - `tags` — any number of them, comma-separated, or none at all
+- `closed` — when the issue was closed, in UTC, written by `S` right after
+  `status`
 
 Tags say what an issue belongs to — a module, a subsystem, a platform — and
 are written by hand in the card, since their values are yours rather than a
@@ -284,6 +286,19 @@ The list is not ordered by them: a tag names a group, and an issue can be in
 several at once, so ordering by "the first one alphabetically" would say less
 than it seems. Ordering by description follows the description, not the tags
 standing in front of it.
+
+`closed` is the store's to write. `S` stamps the moment an issue is closed, in
+UTC, as `closed: 2026-12-07T15:51:56Z`, and takes the line away when the issue
+is reopened. Reopening asks first and names the time, since a stray `S` on a
+closed issue would otherwise lose it for good: the next `S` stamps a new one.
+Closing an issue that is already closed keeps its date, and the date counts
+only while the status is `done`, so one left behind on an issue reopened by
+hand is ignored.
+
+The list shows the date in local time. A time is UTC when it ends in `Z` and
+local when it does not, so a date written by hand needs no zone: `2026-12-07`,
+`2026-12-07 14:30` and `2026-12-07T14:30:05` are all read as local time.
+Anything else in the field is not taken for a date.
 
 ### Narrowing the list
 
@@ -338,9 +353,9 @@ you back on the row you left; it starts on the first issue only the first
 time.
 
 `>` and `<` walk the sort orders in the order the columns appear: `type` (bugs
-first), `priority` (critical first), `created`, `updated`, `title`. The order
-in effect is shown in the header itself, wrapped in the same angle brackets as
-the keys that move it:
+first), `priority` (critical first), `created`, `updated`, `closed` (the most
+recently closed first), `title`. The order in effect is shown in the header
+itself, wrapped in the same angle brackets as the keys that move it:
 
 ```text
     Type     <Priority> Created     Description
@@ -348,7 +363,9 @@ the keys that move it:
 ```
 
 The date column shows whichever date the list is ordered by, so `<Updated>`
-carries the last change and `<Created>` the creation time. Every order falls
+carries the last change, `<Created>` the creation time and `<Closed>` the local
+day an issue was closed. Under `<Closed>` an open issue, or one closed without
+a date, shows none and goes after the dated ones. Every order falls
 back to the creation date among equals, so rows keep a stable position instead
 of shuffling on each repaint, and the cursor follows its issue through the
 reordering rather than staying on the same row.

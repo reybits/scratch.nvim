@@ -28,6 +28,10 @@ local defaults = {
     status = "open",
 }
 
+--- When an issue was closed is written in UTC, and the `Z` says so: a time
+--- without one is local
+local closed_format = "!%Y-%m-%dT%H:%M:%SZ"
+
 ---@class scratch.Issue
 ---@field path string
 ---@field id string: file name without extension, also the creation time
@@ -35,6 +39,7 @@ local defaults = {
 ---@field priority string: low|normal|high|critical
 ---@field status string: open|done
 ---@field tags string[]: what the issue belongs to, empty when it says nothing
+---@field closed integer|nil: when it was closed, nil while open or when unknown
 ---@field title string|nil: nil until the issue is given a heading
 ---@field updated number: file mtime, not a stored field
 
@@ -51,6 +56,82 @@ local function split_tags(value)
         end
     end
     return tags
+end
+
+--- Days from 1970-01-01 to a date of the calendar. A UTC time becomes a
+--- moment by arithmetic alone: os.time reads its argument as local time, and
+--- undoing the offset afterwards goes wrong around a change of the clocks.
+---@param year integer
+---@param month integer
+---@param day integer
+---@return integer
+local function days_since_epoch(year, month, day)
+    -- the year is counted from March, so the leap day falls at its end
+    if month <= 2 then
+        year = year - 1
+    end
+    local era = math.floor(year / 400)
+    local year_of_era = year - era * 400
+    local month_from_march = (month + 9) % 12
+    local day_of_year = math.floor((153 * month_from_march + 2) / 5) + day - 1
+    local day_of_era = year_of_era * 365
+        + math.floor(year_of_era / 4)
+        - math.floor(year_of_era / 100)
+        + day_of_year
+    return era * 146097 + day_of_era - 719468
+end
+
+--- A moment from a written time: `2026-12-07` alone, or followed by a `T` or a
+--- space and `15:51` or `15:51:56`, with a `Z` at the end making that UTC;
+--- without one it is local. Anything else is not a time, and neither is a
+--- date or a time of day that does not exist.
+---@param text string
+---@return integer|nil
+local function to_time(text)
+    local year, month, day, rest = text:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)(.*)$")
+    if year == nil then
+        return nil
+    end
+
+    local hour, minute, second, zone = "0", "0", "0", ""
+    if rest ~= "" then
+        hour, minute, second, zone = rest:match("^[T ](%d%d):(%d%d):(%d%d)(Z?)$")
+        if hour == nil then
+            hour, minute, zone = rest:match("^[T ](%d%d):(%d%d)(Z?)$")
+            second = "0"
+        end
+        if hour == nil then
+            return nil
+        end
+    end
+
+    local fields = {
+        year = tonumber(year),
+        month = tonumber(month),
+        day = tonumber(day),
+        hour = tonumber(hour),
+        min = tonumber(minute),
+        sec = tonumber(second),
+    }
+    local moment
+    if zone == "Z" then
+        moment = days_since_epoch(fields.year, fields.month, fields.day) * 86400
+            + fields.hour * 3600
+            + fields.min * 60
+            + fields.sec
+    else
+        moment = os.time(fields)
+    end
+
+    -- A time is one that reads back as written: os.time quietly turns
+    -- 2026-02-30 into March, and the arithmetic is no stricter
+    local back = moment and os.date(zone == "Z" and "!*t" or "*t", moment) --[[@as osdate]]
+    for _, key in ipairs({ "year", "month", "day", "hour", "min", "sec" }) do
+        if back == nil or back[key] ~= fields[key] then
+            return nil
+        end
+    end
+    return moment
 end
 
 --- todo-comments keywords mapped onto issue types, so a comment in the code
@@ -119,10 +200,18 @@ function M.parse(path)
             local key, value = lines[i]:match("^(%w+):%s*(.-)%s*$")
             if key == "tags" then
                 issue.tags = split_tags(value)
+            elseif key == "closed" then
+                issue.closed = to_time(value)
             elseif key and defaults[key] then
                 issue[key] = value
             end
         end
+    end
+
+    -- Whether an issue is closed is the status's to say; the date only says
+    -- when. One left behind on an issue reopened by hand does not count.
+    if issue.status ~= "done" then
+        issue.closed = nil
     end
 
     for i = body_start, #lines do
@@ -148,30 +237,40 @@ function M.list(scope)
     return issues
 end
 
---- Change one frontmatter field, leaving the body untouched. A file written
---- by hand without frontmatter gets one.
----@param path string
+--- Put one frontmatter field into `lines`, or take it out when `value` is
+--- nil. Lines without frontmatter get one, unless there is nothing to put.
+--- A field already there is changed where it stands; a new one goes to the
+--- end of the frontmatter, except `closed`, which goes right after the
+--- status it dates.
+---@param lines string[]
 ---@param field string
----@param value string
-function M.set(path, field, value)
-    local lines = vim.fn.readfile(path)
-    local entry = field .. ": " .. value
+---@param value string|nil
+local function put(lines, field, value)
+    local entry = value and (field .. ": " .. value)
 
     if lines[1] ~= "---" then
-        table.insert(lines, 1, "---")
-        table.insert(lines, 2, entry)
-        table.insert(lines, 3, "---")
-        table.insert(lines, 4, "")
-        vim.fn.writefile(lines, path)
+        if entry then
+            table.insert(lines, 1, "---")
+            table.insert(lines, 2, entry)
+            table.insert(lines, 3, "---")
+            table.insert(lines, 4, "")
+        end
         return
     end
 
     local closing = nil
+    local status_at = nil
     for i = 2, #lines do
         if lines[i]:match("^" .. field .. ":") then
-            lines[i] = entry
-            vim.fn.writefile(lines, path)
+            if entry then
+                lines[i] = entry
+            else
+                table.remove(lines, i)
+            end
             return
+        end
+        if lines[i]:match("^status:") then
+            status_at = i
         end
         if lines[i] == "---" then
             closing = i
@@ -179,7 +278,39 @@ function M.set(path, field, value)
         end
     end
 
-    table.insert(lines, closing or 2, entry)
+    if entry == nil then
+        return
+    end
+    local at = closing or 2
+    if field == "closed" and status_at then
+        at = status_at + 1
+    end
+    table.insert(lines, at, entry)
+end
+
+--- Change one frontmatter field, leaving the body untouched. A file written
+--- by hand without frontmatter gets one.
+---
+--- Closing an issue stamps the moment in `closed` and reopening takes it
+--- away. Only a change of status moves it, so closing an issue that is
+--- already closed keeps the date it was closed on.
+---@param path string
+---@param field string
+---@param value string
+function M.set(path, field, value)
+    local was = M.parse(path).status
+    local lines = vim.fn.readfile(path)
+
+    put(lines, field, value)
+    if field == "status" and value ~= was then
+        local stamp = nil
+        if value == "done" then
+            -- os.date returns a table only when the format starts with "*t"
+            stamp = os.date(closed_format) --[[@as string]]
+        end
+        put(lines, "closed", stamp)
+    end
+
     vim.fn.writefile(lines, path)
 end
 
