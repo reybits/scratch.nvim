@@ -61,24 +61,47 @@ local function render(bufnr)
     end
 end
 
---- Keep every card drawn. Each event is one way what is drawn can go stale:
---- the card shown, or read again (a reload takes the marks with the text);
---- changed in normal mode; the cursor moving onto the line or off it, which
---- also draws a value edited in insert mode once the cursor leaves it.
+--- Keep every card drawn. A buffer being shown is the one event watched
+--- everywhere, and a rare one; the frequent events are attached to the card
+--- while it is shown, so no other buffer pays for them. Each is one way what
+--- is drawn can go stale: read again (a reload takes the marks with the
+--- text), changed in normal mode, the cursor moving onto the line or off it,
+--- which also draws a value edited in insert mode once the cursor leaves.
 function M.setup()
     local augroup = vim.api.nvim_create_augroup("scratch.nvim-card", { clear = true })
-    vim.api.nvim_create_autocmd(
-        { "BufWinEnter", "BufReadPost", "TextChanged", "CursorMoved", "CursorMovedI" },
-        {
-            group = augroup,
-            callback = function(args)
-                local info = buffers.get(args.buf)
-                if info and info.kind == "issue" then
-                    render(args.buf)
-                end
-            end,
-        }
-    )
+    vim.api.nvim_create_autocmd("BufWinEnter", {
+        group = augroup,
+        callback = function(args)
+            local info = buffers.get(args.buf)
+            if info == nil or info.kind ~= "issue" then
+                return
+            end
+
+            -- a card shown in a second window must not collect a second set
+            vim.api.nvim_clear_autocmds({ group = augroup, buffer = args.buf })
+            vim.api.nvim_create_autocmd(
+                { "BufReadPost", "TextChanged", "CursorMoved", "CursorMovedI" },
+                {
+                    group = augroup,
+                    buffer = args.buf,
+                    callback = function()
+                        render(args.buf)
+                    end,
+                }
+            )
+            -- Off screen a card needs none of them. Left in place they would
+            -- outlive the window, since unloading keeps a buffer's autocmds,
+            -- and every card ever seen would add to each cursor move.
+            vim.api.nvim_create_autocmd("BufWinLeave", {
+                group = augroup,
+                buffer = args.buf,
+                callback = function()
+                    vim.api.nvim_clear_autocmds({ group = augroup, buffer = args.buf })
+                end,
+            })
+            render(args.buf)
+        end,
+    })
 end
 
 return M
