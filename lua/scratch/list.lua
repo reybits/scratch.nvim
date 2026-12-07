@@ -33,11 +33,18 @@ local function cell_priority(entry)
 end
 
 --- The date column shows whichever date the list is ordered by: the file name
---- starts with the creation date, and mtime carries the last change.
+--- starts with the creation date, mtime carries the last change, and `closed`
+--- the local day the issue was closed - blank while it is open or nobody knows.
 ---@param entry scratch.Issue
 ---@param sort string
 ---@return string
 local function cell_date(entry, sort)
+    if sort == "closed" then
+        if entry.closed == nil then
+            return ""
+        end
+        return os.date("%Y-%m-%d", entry.closed) --[[@as string]]
+    end
     if sort == "updated" and entry.updated and entry.updated > 0 then
         -- os.date returns a table only when the format starts with "*t"
         return os.date("%Y-%m-%d", entry.updated) --[[@as string]]
@@ -175,7 +182,7 @@ local columns = {
         width = 12,
         format = cell_date,
         hl = hl_date,
-        sorts = { created = "Created", updated = "Updated" },
+        sorts = { created = "Created", updated = "Updated", closed = "Closed" },
     },
     {
         header = "Description",
@@ -231,6 +238,19 @@ local function by_updated(a, b)
     return a.id > b.id
 end
 
+--- The most recently closed first, by the moment so that the time orders a
+--- day; then everything without a date, which is open or was closed with no
+--- record of when
+local function by_closed(a, b)
+    if a.closed ~= b.closed then
+        if a.closed == nil or b.closed == nil then
+            return a.closed ~= nil
+        end
+        return a.closed > b.closed
+    end
+    return a.id > b.id
+end
+
 --- By what the issue is called, not by what its row starts with: the tags in
 --- front of the description would otherwise quietly order the column by them
 local function by_title(a, b)
@@ -247,6 +267,7 @@ local sorters = {
     { name = "priority", compare = by_rank("priority", priority_rank) },
     { name = "created", compare = by_created },
     { name = "updated", compare = by_updated },
+    { name = "closed", compare = by_closed },
     { name = "title", compare = by_title },
 }
 
@@ -755,6 +776,18 @@ local function cycle_field(field)
     local entry, shown = entry_on_disk()
     if entry == nil then
         return
+    end
+
+    -- Reopening takes the closing date away, and the next S would stamp a new
+    -- one, so a stray S on a closed issue would lose the date for good
+    if field == "status" and entry.status == "done" then
+        local question = "Reopen " .. cell_title(entry)
+        if entry.closed then
+            question = question .. ", closed " .. os.date("%Y-%m-%d %H:%M:%S", entry.closed)
+        end
+        if vim.fn.confirm(question .. "?", "&Yes\n&No", 2) ~= 1 then
+            return
+        end
     end
 
     local values = cycles[field]
