@@ -666,9 +666,23 @@ local function entry_under_cursor()
     return shown and shown.line_map[vim.api.nvim_win_get_cursor(0)[1]], shown
 end
 
+--- The issue under the cursor, while its file is still there. A file deleted
+--- outside Neovim leaves its row behind until the list is rebuilt; a key that
+--- needs the file rebuilds the list instead, so the row goes and the key acts
+--- on nothing, rather than failing on the file or opening a card for it.
+---@return scratch.Issue|nil, table|nil
+local function entry_on_disk()
+    local entry, shown = entry_under_cursor()
+    if entry and vim.fn.filereadable(entry.path) == 0 then
+        M.refresh(vim.api.nvim_get_current_buf())
+        return nil
+    end
+    return entry, shown
+end
+
 --- Open the issue under the cursor
 local function open_entry()
-    local entry = entry_under_cursor()
+    local entry = entry_on_disk()
     if entry then
         M.open(entry.path)
     end
@@ -678,7 +692,7 @@ end
 --- is the one key here that destroys something, and the file is the issue.
 local function delete_entry()
     local bufnr = vim.api.nvim_get_current_buf()
-    local entry = entry_under_cursor()
+    local entry = entry_on_disk()
     if entry == nil then
         return
     end
@@ -738,7 +752,7 @@ end
 local function cycle_field(field)
     local bufnr = vim.api.nvim_get_current_buf()
     local row = vim.api.nvim_win_get_cursor(0)[1]
-    local entry, shown = entry_under_cursor()
+    local entry, shown = entry_on_disk()
     if entry == nil then
         return
     end

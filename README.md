@@ -325,6 +325,11 @@ is built, not while you are working in it, so closing an issue leaves it in
 place with its mark, and it disappears the next time the list is entered — a
 key never lands on a different issue than the one under the cursor.
 
+The same goes the other way: an issue deleted outside Neovim keeps its row
+until the list is rebuilt. `CR`, `D`, `T`, `P` and `S` on such a row rebuild
+the list instead of acting on a file that is no longer there, and the row
+goes.
+
 The list shows open issues, newest first, with a checkbox-style mark for
 closed ones. Sorting and filtering are properties of the view and never
 rewrite the files. Each issue directory has a list of its own — the local
