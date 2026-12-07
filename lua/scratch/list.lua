@@ -621,8 +621,8 @@ function M.refresh(bufnr)
 
     local row = pos[1]
     if standing then
-        for at, shown in pairs(line_map) do
-            if shown.path == standing.path then
+        for at, entry in pairs(line_map) do
+            if entry.path == standing.path then
                 row = at
                 break
             end
@@ -777,6 +777,8 @@ local function cycle_field(field)
     if entry == nil then
         return
     end
+    -- an entry always comes with the list holding it
+    ---@cast shown -nil
 
     -- Reopening takes the closing date away, and the next S would stamp a new
     -- one, so a stray S on a closed issue would lose the date for good
