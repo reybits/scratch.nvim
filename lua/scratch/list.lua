@@ -659,11 +659,11 @@ function M.new(scope, fields)
     return path
 end
 
---- The issue the cursor stands on, or nil on the header
----@return scratch.Issue|nil
+--- The issue the cursor stands on and the list holding it, or nil on the header
+---@return scratch.Issue|nil, table|nil
 local function entry_under_cursor()
     local shown = record(vim.api.nvim_get_current_buf())
-    return shown and shown.line_map[vim.api.nvim_win_get_cursor(0)[1]]
+    return shown and shown.line_map[vim.api.nvim_win_get_cursor(0)[1]], shown
 end
 
 --- Open the issue under the cursor
@@ -738,7 +738,7 @@ end
 local function cycle_field(field)
     local bufnr = vim.api.nvim_get_current_buf()
     local row = vim.api.nvim_win_get_cursor(0)[1]
-    local entry = entry_under_cursor()
+    local entry, shown = entry_under_cursor()
     if entry == nil then
         return
     end
@@ -758,8 +758,10 @@ local function cycle_field(field)
     -- Repaint this row only. A full rebuild would drop a closed issue from
     -- under the cursor, and the next keypress would land on whatever slid
     -- into its place. The filter applies when the list is next built.
-    entry[field] = values[next_index]
-    repaint_row(bufnr, row, entry)
+    -- Read back rather than patched: the write moved the mtime as well.
+    local fresh = issue.parse(entry.path)
+    shown.line_map[row] = fresh
+    repaint_row(bufnr, row, fresh)
 end
 
 --- Narrow the list to the value the issue under the cursor carries, or widen
