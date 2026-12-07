@@ -675,7 +675,7 @@ local function entry_on_disk()
     local entry, shown = entry_under_cursor()
     if entry and vim.fn.filereadable(entry.path) == 0 then
         M.refresh(vim.api.nvim_get_current_buf())
-        return nil
+        return nil, nil
     end
     return entry, shown
 end
