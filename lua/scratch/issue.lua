@@ -138,6 +138,10 @@ local function to_time(text)
     return moment
 end
 
+--- The store's reading of a written time, for what shows one beside the
+--- store: the card draws the local time over a `closed` value in UTC
+M.time = to_time
+
 --- When an issue was made, from its name: `2026-12-07T15-51-56Z` is UTC, a
 --- name without the `Z` is local, and what follows (`-2`) only tells apart
 --- issues made in the same second. A name of anything else gives nothing.

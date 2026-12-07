@@ -17,6 +17,7 @@
 
 local paths = require("scratch.paths")
 local buffers = require("scratch.buffers")
+local card = require("scratch.card")
 local issue = require("scratch.issue")
 local list = require("scratch.list")
 local window = require("scratch.window")
@@ -371,6 +372,7 @@ function M.setup(opts)
     config = vim.tbl_deep_extend("force", {}, defaults, opts or {})
     paths.setup(config)
     window.setup(config, describe, release_buffers)
+    card.setup()
 
     vim.api.nvim_create_user_command("ScratchToggle", M.toggle, {})
     vim.api.nvim_create_user_command("ScratchIssues", M.issues, {})

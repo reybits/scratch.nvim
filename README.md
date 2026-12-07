@@ -305,6 +305,14 @@ local when it does not, so a date written by hand needs no zone: `2026-12-07`,
 `2026-12-07 14:30` and `2026-12-07T14:30:05` are all read as local time.
 Anything else in the field is not taken for a date.
 
+The card shows the time in local time too. Off the cursor line,
+`closed: 2026-12-07T15:51:56Z` is drawn over as `closed: 2026-12-07 16:51:56`
+(in Berlin), the way an inline markdown preview draws; on the cursor line the
+value shows as written, and that is what you edit. The file always keeps UTC,
+so a preview that renders the text elsewhere, such as one in a browser, shows
+the stored value. Only cards opened from the list are drawn over, and only
+times in UTC.
+
 ### Narrowing the list
 
 Upper case changes a field of an issue, lower case narrows the list by it:
