@@ -32,9 +32,10 @@ local function cell_priority(entry)
     return entry.priority:upper()
 end
 
---- The date column shows whichever date the list is ordered by: the file name
---- starts with the creation date, mtime carries the last change, and `closed`
---- the local day the issue was closed - blank while it is open or nobody knows.
+--- The date column shows whichever date the list is ordered by, as a local
+--- day: the creation time the file is named after, mtime for the last change,
+--- and `closed` for the day the issue was closed - blank while it is open or
+--- nobody knows.
 ---@param entry scratch.Issue
 ---@param sort string
 ---@return string
@@ -49,27 +50,29 @@ local function cell_date(entry, sort)
         -- os.date returns a table only when the format starts with "*t"
         return os.date("%Y-%m-%d", entry.updated) --[[@as string]]
     end
+    if entry.created then
+        return os.date("%Y-%m-%d", entry.created) --[[@as string]]
+    end
     return entry.id:sub(1, 10)
 end
 
---- What an issue is called: its heading, or - while it has none - the time it
---- was made, so that two unnamed ones are told apart. The time only: the date
---- column beside it already carries the day.
+--- What an issue is called: its heading, or - while it has none - the local
+--- time it was made, so that two unnamed ones are told apart. The time only:
+--- the date column beside it already carries the day.
 ---@param entry scratch.Issue
 ---@return string
 local function name_of(entry)
     if entry.title then
         return entry.title
     end
-
-    local time = entry.id:match("T(.+)$")
-    if time == nil then
+    if entry.created == nil then
         return "(untitled) " .. entry.id
     end
 
-    -- 18-40-15 reads as a time; what a second issue made in the same second
-    -- carries beyond it is what tells the two apart, so it stays as it is
-    return "(untitled) " .. (time:gsub("%-", ":", 2))
+    -- what a second issue made in the same second carries after the time is
+    -- what tells the two apart, so it stays as it is
+    local same_second = entry.id:match("^%d%d%d%d%-%d%d%-%d%dT%d%d%-%d%d%-%d%dZ?(.*)$") or ""
+    return "(untitled) " .. os.date("%H:%M:%S", entry.created) .. same_second
 end
 
 --- Tags as they stand in front of the description, empty when there are none
@@ -224,31 +227,26 @@ local function by_rank(field, ranks)
     end
 end
 
---- Sort orders, cycled with < and >. Every one falls back to the creation
---- date, because table.sort is not stable and equal rows would otherwise
---- swap places on each repaint.
-local function by_created(a, b)
-    return a.id > b.id
-end
-
-local function by_updated(a, b)
-    if a.updated ~= b.updated then
-        return a.updated > b.updated
-    end
-    return a.id > b.id
-end
-
---- The most recently closed first, by the moment so that the time orders a
---- day; then everything without a date, which is open or was closed with no
---- record of when
-local function by_closed(a, b)
-    if a.closed ~= b.closed then
-        if a.closed == nil or b.closed == nil then
-            return a.closed ~= nil
+--- Sort orders, cycled with < and >. Every one falls back to the id, because
+--- table.sort is not stable and equal rows would otherwise swap places on
+--- each repaint.
+---
+--- The dates order by the moment, the newest first, with what has none after
+--- the rest: an open issue under `closed`, a name of no time under `created`.
+--- Not by the text of the name: names from before UTC are local time, and
+--- next to UTC ones they would sort by the clock, not by when they were made.
+---@param field string: created, updated or closed
+---@return function
+local function by_moment(field)
+    return function(a, b)
+        if a[field] ~= b[field] then
+            if a[field] == nil or b[field] == nil then
+                return a[field] ~= nil
+            end
+            return a[field] > b[field]
         end
-        return a.closed > b.closed
+        return a.id > b.id
     end
-    return a.id > b.id
 end
 
 --- By what the issue is called, not by what its row starts with: the tags in
@@ -265,9 +263,9 @@ end
 local sorters = {
     { name = "type", compare = by_rank("type", type_rank) },
     { name = "priority", compare = by_rank("priority", priority_rank) },
-    { name = "created", compare = by_created },
-    { name = "updated", compare = by_updated },
-    { name = "closed", compare = by_closed },
+    { name = "created", compare = by_moment("created") },
+    { name = "updated", compare = by_moment("updated") },
+    { name = "closed", compare = by_moment("closed") },
     { name = "title", compare = by_title },
 }
 

@@ -6,10 +6,12 @@
 -- GitHub: https://github.com/reybits/scratch.nvim
 --
 -- The issue store: one markdown file per issue, named after its creation
--- time, so the store needs no counter and a directory listing is already in
--- chronological order. Only the frontmatter and the first heading are read;
--- the rest of the file is none of its business, and a file written by hand
--- without frontmatter still shows up.
+-- time in UTC, so the store needs no counter and a directory listing is
+-- already in chronological order. Names from before UTC carry no `Z` and are
+-- local time; they are read as such rather than renamed, because other notes
+-- refer to issues by name. Only the frontmatter and the first heading are
+-- read; the rest of the file is none of its business, and a file written by
+-- hand without frontmatter still shows up.
 --
 -- Knows nothing about buffers or windows.
 -------------------------------------------------------------------------------
@@ -35,6 +37,7 @@ local closed_format = "!%Y-%m-%dT%H:%M:%SZ"
 ---@class scratch.Issue
 ---@field path string
 ---@field id string: file name without extension, also the creation time
+---@field created integer|nil: when it was made, read from the id; nil for a name of no time
 ---@field type string: bug|feature|refactor|task
 ---@field priority string: low|normal|high|critical
 ---@field status string: open|done
@@ -134,6 +137,20 @@ local function to_time(text)
     return moment
 end
 
+--- When an issue was made, from its name: `2026-12-07T15-51-56Z` is UTC, a
+--- name without the `Z` is local, and what follows (`-2`) only tells apart
+--- issues made in the same second. A name of anything else gives nothing.
+---@param id string
+---@return integer|nil
+local function created_from(id)
+    local date, hour, minute, second, zone, rest =
+        id:match("^(%d%d%d%d%-%d%d%-%d%d)T(%d%d)%-(%d%d)%-(%d%d)(Z?)(.*)$")
+    if date == nil or (rest ~= "" and rest:match("^%-%d+$") == nil) then
+        return nil
+    end
+    return to_time(date .. "T" .. hour .. ":" .. minute .. ":" .. second .. zone)
+end
+
 --- todo-comments keywords mapped onto issue types, so a comment in the code
 --- can seed an issue. Keys follow that plugin's default keyword set.
 local keyword_types = {
@@ -181,6 +198,7 @@ function M.parse(path)
     local issue = vim.tbl_extend("force", {}, defaults)
     issue.path = path
     issue.id = vim.fn.fnamemodify(path, ":t:r")
+    issue.created = created_from(issue.id)
     issue.tags = {}
     -- Left nil when the file carries no heading: an issue waiting to be named
     -- is a fact about the store, and how to show it is the list's business
@@ -324,9 +342,10 @@ function M.create(scope, fields)
         vim.fn.mkdir(dir, "p")
     end
 
-    -- The file name is the creation time, so the store needs no counter and
-    -- the directory sorts chronologically on its own
-    local id = os.date("%Y-%m-%dT%H-%M-%S")
+    -- The file name is the creation time in UTC, so the store needs no counter
+    -- and the directory sorts chronologically on its own; the `Z` tells it from
+    -- the local names written before
+    local id = os.date("!%Y-%m-%dT%H-%M-%SZ")
     local path = dir .. "/" .. id .. ".md"
     local suffix = 1
     while vim.fn.filereadable(path) == 1 do
